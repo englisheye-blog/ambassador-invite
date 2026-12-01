@@ -159,6 +159,9 @@
 
   .badge { align-self: center; width: 168px; height: auto; margin-top: -8px; }
   .logos { width: 190px; height: auto; }
+  .save { margin: 0; text-align: center; font-size: 13px; color: var(--mist); }
+  .save.is-ok { color: var(--mint); }
+  .save.is-bad { color: #ffb3b3; font-size: 14px; }
   .foot { margin: 0; color: var(--mist); font-size: 12.5px; letter-spacing: .06em; text-align: center; }
   .preview-tag { display: none; margin: 0; padding: 6px 14px; border-radius: 99px;
     background: rgba(0,0,0,.35); border: 1px dashed var(--gold-dim); color: var(--gold); font-size: 12.5px; }
@@ -240,6 +243,8 @@
         <div><dt>성함</dt><dd id="r-name"></dd></div>
         <div><dt>참석 여부</dt><dd id="r-attend"></dd></div>
       </dl>
+      <p class="save" id="saveState" role="status"></p>
+      <button class="btn" type="button" id="btnResend" hidden>다시 보내기</button>
       <p class="greeting">Merry Christmas &amp; Happy New Year</p>
     </section>
 
@@ -305,6 +310,7 @@ async function send(payload) {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(payload),
+      keepalive: true,
       signal: ctrl.signal
     });
     const json = await res.json();
@@ -313,28 +319,37 @@ async function send(payload) {
 }
 
 let sending = false;
-$("btnSubmit").addEventListener("click", async () => {
+// 결과 화면을 먼저 보여 주고, 저장은 뒤에서 진행한다. 실패하면 결과 화면에서 다시 보낼 수 있다.
+async function deliver(payload) {
+  const st = $("saveState"), again = $("btnResend");
+  sending = true; again.hidden = true;
+  st.className = "save"; st.textContent = "회신을 저장하고 있습니다…";
+  let ok = false;
+  for (let i = 0; i < 2 && !ok; i++) {
+    try { await send(payload); ok = true; } catch (e) { await new Promise((r) => setTimeout(r, 800)); }
+  }
+  sending = false;
+  if (ok) { st.className = "save is-ok"; st.textContent = "회신이 저장되었습니다."; }
+  else {
+    st.className = "save is-bad";
+    st.textContent = "회신이 아직 저장되지 않았습니다. 인터넷 연결을 확인하고 다시 보내 주세요.";
+    again.hidden = false; again.onclick = () => { if (!sending) deliver(payload); };
+  }
+}
+$("btnSubmit").addEventListener("click", () => {
   if (sending) return;
   const picked = document.querySelector('input[name="attend"]:checked');
   if (!picked) { $("errRsvp").textContent = "참석 여부를 선택해 주세요."; return; }
   $("errRsvp").textContent = "";
   const v = readInfo();
   const payload = { hq: v.hq, branch: v.branch, name: v.name, attend: picked.value };
-  const btn = $("btnSubmit");
-  sending = true; btn.disabled = true; btn.textContent = "보내는 중…";
-  try {
-    await send(payload);
-    $("resultMsg").textContent = picked.id === "attendYes" ? RESULT.yes : RESULT.no;
-    $("r-hq").textContent = v.hq;
-    $("r-branch").textContent = v.branch;
-    $("r-name").textContent = v.name;
-    $("r-attend").textContent = picked.value;
-    go("s-done");
-  } catch (e) {
-    $("errRsvp").textContent = "회신이 전송되지 않았습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.";
-  } finally {
-    sending = false; btn.disabled = false; btn.textContent = "회신 보내기";
-  }
+  $("resultMsg").textContent = picked.id === "attendYes" ? RESULT.yes : RESULT.no;
+  $("r-hq").textContent = v.hq;
+  $("r-branch").textContent = v.branch;
+  $("r-name").textContent = v.name;
+  $("r-attend").textContent = picked.value;
+  go("s-done");
+  deliver(payload);
 });
 
 /* ───────── 배경: 꼬마전구 · 금빛 보케 · 반짝이 ───────── */
